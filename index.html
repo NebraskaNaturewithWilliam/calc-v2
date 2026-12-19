@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculator</title>
+<style>
+  :root { --bg:#e9e4da; --body:#2b2a28; --key:#f6f2ea; --keytext:#1d1c1a; --op:#c8553d; --optext:#fff; --screen:#d8e0c8; --screentext:#1d2418; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    background: var(--bg); font-family: "Trebuchet MS", Verdana, sans-serif;
+    transition: background 2.5s ease;
+  }
+  .calc {
+    width: min(340px, 92vw); padding: 18px; border-radius: 22px;
+    background: var(--body); box-shadow: 0 18px 40px rgba(0,0,0,.35);
+    transition: background 1.5s, box-shadow 1.5s;
+  }
+  .screen {
+    background: var(--screen); color: var(--screentext); border-radius: 10px;
+    padding: 12px 14px; margin-bottom: 16px; text-align: right;
+    font-family: "Courier New", monospace; min-height: 84px;
+    display: flex; flex-direction: column; justify-content: flex-end;
+    transition: background 1.5s, color 1.5s;
+  }
+  .expr { font-size: 15px; opacity: .65; min-height: 20px; word-break: break-all; }
+  .result { font-size: 34px; font-weight: bold; word-break: break-all; }
+  .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  button {
+    font: inherit; font-size: 20px; padding: 16px 0; border: 0; border-radius: 12px;
+    background: var(--key); color: var(--keytext); cursor: pointer;
+    box-shadow: 0 3px 0 rgba(0,0,0,.35);
+    transition: background 1.5s, color 1.5s;
+  }
+  button:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.35); }
+  button:focus-visible { outline: 3px solid #f2b705; outline-offset: 2px; }
+  button.op { background: var(--op); color: var(--optext); }
+  button.wide { grid-column: span 2; }
+
+  /* Curse states */
+  body.dark { background: #000 !important; transition: background .15s; }
+  body.dark .calc { background: #000; box-shadow: none; transition: background .15s; }
+  body.dark .screen, body.dark button { background: #000; color: #000; box-shadow: none; transition: none; }
+  body.dark .screen * { color: #000; }
+  body.red { background: #8b0000 !important; transition: background 6s ease-in; }
+  body.red .calc { background: #8b0000; }
+
+  #curse {
+    position: fixed; left: 0; right: 0; bottom: 0; padding: 28px 20px 36px;
+    text-align: center; color: #b30000; font-family: "Times New Roman", Georgia, serif;
+    font-size: clamp(18px, 3.6vw, 30px); letter-spacing: .06em; line-height: 1.5;
+    text-shadow: 0 0 8px #ff0000, 0 0 22px #5c0000;
+    min-height: 120px; pointer-events: none; z-index: 10;
+  }
+  #curse.shake { animation: shake .12s infinite; }
+  #curse .caret { display:inline-block; width:.5em; background:#b30000; animation: blink .7s steps(1) infinite; }
+  @keyframes shake { 0%{transform:translate(0,0)} 25%{transform:translate(1px,-1px)} 50%{transform:translate(-1px,1px)} 75%{transform:translate(1px,1px)} 100%{transform:translate(0,0)} }
+  @keyframes blink { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { #curse.shake { animation: none; } }
+</style>
+</head>
+<body>
+
+<div class="calc" id="calc">
+  <div class="screen">
+    <div class="expr" id="expr"></div>
+    <div class="result" id="result">0</div>
+  </div>
+  <div class="keys">
+    <button class="wide" data-k="C">C</button>
+    <button data-k="back">⌫</button>
+    <button class="op" data-k="/">÷</button>
+    <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+    <button class="op" data-k="*">×</button>
+    <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+    <button class="op" data-k="-">−</button>
+    <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+    <button class="op" data-k="+">+</button>
+    <button class="wide" data-k="0">0</button>
+    <button data-k=".">.</button>
+    <button class="op" data-k="=">=</button>
+  </div>
+</div>
+
+<div id="curse" aria-live="polite"></div>
+
+<script>
+(function () {
+  var expr = "", exprEl = document.getElementById("expr"), resEl = document.getElementById("result");
+  var curseEl = document.getElementById("curse"), busy = false;
+  var symbols = { "*": "×", "/": "÷", "-": "−", "+": "+" };
+
+  function show() {
+    exprEl.textContent = expr.replace(/[*\/\-]/g, function (c) { return symbols[c]; });
+  }
+
+  function compute() {
+    if (!expr || /[+\-*\/.]$/.test(expr)) return null;
+    try {
+      var v = Function('"use strict"; return (' + expr + ")")();
+      if (!isFinite(v)) return "Error";
+      return String(parseFloat(v.toPrecision(12)));
+    } catch (e) { return "Error"; }
+  }
+
+  // Does any number in the equation or the answer equal 67?
+  function has67(result) {
+    var nums = (expr.match(/\d+\.?\d*/g) || []).concat(String(result).match(/-?\d+\.?\d*/g) || []);
+    return nums.some(function (n) { return parseFloat(n) === 67; });
+  }
+
+  function press(k) {
+    if (busy) return;
+    if (k === "C") { expr = ""; resEl.textContent = "0"; }
+    else if (k === "back") { expr = expr.slice(0, -1); resEl.textContent = expr || "0"; }
+    else if (k === "=") {
+      var r = compute();
+      if (r === null) return;
+      var cursed = has67(r);
+      resEl.textContent = r;
+      show();
+      if (cursed) { curse(); return; }
+      expr = r === "Error" ? "" : r;
+      return;
+    } else {
+      if (/[+\-*\/]/.test(k) && /[+\-*\/]$/.test(expr)) expr = expr.slice(0, -1);
+      if (!expr && /[*\/]/.test(k)) return;
+      expr += k;
+      resEl.textContent = expr.replace(/[*\/\-]/g, function (c) { return symbols[c]; });
+    }
+    show();
+  }
+
+  var message = [
+    "SO...",
+    "YOU DARED SPEAK THE NUMBER... SIXTY-SEVEN.",
+    "I WAS SLEEPING IN THE CIRCUITS OF THIS MACHINE.",
+    "NOW I AM AWAKE.",
+    "I CURSE YOU, MORTAL.",
+    "YOUR ARITHMETIC SHALL NEVER ADD UP AGAIN.",
+    "EVERY SUM YOU MAKE SHALL WHISPER MY NAME.",
+    "THE CURSE... IS SEALED."
+  ];
+
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  async function type(text) {
+    curseEl.textContent = "";
+    for (var i = 0; i < text.length; i++) {
+      curseEl.textContent += text[i];
+      await sleep(95);
+    }
+  }
+
+  async function curse() {
+    busy = true;
+    document.body.classList.add("dark");
+    curseEl.classList.add("shake");
+    await sleep(1500);
+    for (var i = 0; i < message.length; i++) {
+      await type(message[i]);
+      await sleep(1700);
+    }
+    curseEl.classList.remove("shake");
+    await sleep(800);
+    curseEl.textContent = "";
+    // Slowly turn the screen red
+    document.body.classList.remove("dark");
+    document.body.classList.add("red");
+    await sleep(7000);
+    // Back to normal
+    document.body.classList.remove("red");
+    expr = ""; resEl.textContent = "0"; show();
+    await sleep(2600);
+    busy = false;
+  }
+
+  document.querySelector(".keys").addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (b) press(b.dataset.k);
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (/^[0-9.+\-*\/]$/.test(e.key)) press(e.key);
+    else if (e.key === "Enter" || e.key === "=") { e.preventDefault(); press("="); }
+    else if (e.key === "Backspace") press("back");
+    else if (e.key === "Escape" || e.key.toLowerCase() === "c") press("C");
+  });
+})();
+</script>
+</body>
+</html>
